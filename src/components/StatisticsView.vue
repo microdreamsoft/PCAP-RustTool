@@ -4,6 +4,7 @@ import { ElMessage } from "element-plus";
 import * as echarts from "echarts";
 import * as api from "../api";
 import type { Statistics } from "../types";
+import { exportCsv } from "../export";
 
 const stats = ref<Statistics | null>(null);
 const loading = ref(false);
@@ -130,6 +131,22 @@ const summaryCards = computed(() => {
     { label: "持续时间", value: s.duration.toFixed(2), unit: "s", color: "#9c27b0" },
   ];
 });
+
+function handleExport() {
+  const headers = ["协议", "数据包数", "数据量", "占比"];
+  const rows = stats.value!.protocol_stats.map((p) => [
+    p.protocol,
+    p.count,
+    p.bytes,
+    p.percent.toFixed(2) + "%",
+  ]);
+  exportCsv(headers, rows);
+}
+
+const protoTableFilters = computed(() => {
+  if (!stats.value) return [];
+  return stats.value.protocol_stats.map((p) => ({ text: p.protocol, value: p.protocol }));
+});
 </script>
 
 <template>
@@ -161,8 +178,9 @@ const summaryCards = computed(() => {
       <!-- 协议明细表 -->
       <div class="proto-table">
         <h4>协议统计明细</h4>
+        <el-button size="small" class="export-btn" @click="handleExport">导出</el-button>
         <el-table :data="stats.protocol_stats" border size="small" max-height="200">
-          <el-table-column prop="protocol" label="协议" />
+          <el-table-column prop="protocol" label="协议" :filters="protoTableFilters" :filter-method="(v: string, r: any) => r.protocol === v" />
           <el-table-column prop="count" label="数据包数" width="120" align="right" sortable />
           <el-table-column label="数据量" width="120" align="right">
             <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
@@ -237,5 +255,15 @@ const summaryCards = computed(() => {
   margin: 0 0 8px 0;
   font-size: 14px;
   color: #303133;
+}
+
+.proto-table {
+  position: relative;
+}
+
+.export-btn {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 </style>

@@ -4,6 +4,7 @@ import { ElMessage } from "element-plus";
 import { useStore } from "../store";
 import * as api from "../api";
 import type { PacketInfo } from "../types";
+import { exportCsv } from "../export";
 
 const store = useStore();
 const searchQuery = ref("");
@@ -79,6 +80,34 @@ async function handleSearchClear() {
   await store.loadPackets();
 }
 
+function handleExport() {
+  const headers = ["序号", "时间", "源地址", "目标地址", "协议", "长度", "信息"];
+  const rows = sortedPackets.value.map((p) => [
+    p.number,
+    p.time_relative.toFixed(6),
+    p.source,
+    p.destination,
+    p.protocol,
+    p.length,
+    p.info,
+  ]);
+  exportCsv(headers, rows);
+}
+
+function textFilter(value: string, row: any, field: string): boolean {
+  if (!value) return true;
+  return String(row[field]).toLowerCase().includes(value.toLowerCase());
+}
+
+function protoFilter(value: string, row: any): boolean {
+  return String(row.protocol) === value;
+}
+
+const protocolFilters = computed(() => {
+  const set = new Set(store.packets.map((p) => p.protocol));
+  return Array.from(set).sort().map((p) => ({ text: p, value: p }));
+});
+
 onMounted(() => {});
 </script>
 
@@ -98,6 +127,7 @@ onMounted(() => {});
         </template>
       </el-input>
       <span class="result-count">共 {{ totalRows }} 个数据包</span>
+      <el-button size="small" @click="handleExport">导出</el-button>
     </div>
 
     <el-table
@@ -115,9 +145,9 @@ onMounted(() => {});
       <el-table-column prop="time_relative" label="时间" width="120" sortable>
         <template #default="{ row }">{{ formatTime(row.time_relative) }}</template>
       </el-table-column>
-      <el-table-column prop="source" label="源地址" min-width="140" show-overflow-tooltip sortable />
-      <el-table-column prop="destination" label="目标地址" min-width="140" show-overflow-tooltip sortable />
-      <el-table-column prop="protocol" label="协议" width="100" sortable>
+      <el-table-column prop="source" label="源地址" min-width="140" show-overflow-tooltip sortable :filter-method="(v: string, r: any) => textFilter(v, r, 'source')" />
+      <el-table-column prop="destination" label="目标地址" min-width="140" show-overflow-tooltip sortable :filter-method="(v: string, r: any) => textFilter(v, r, 'destination')" />
+      <el-table-column prop="protocol" label="协议" width="100" sortable :filters="protocolFilters" :filter-method="protoFilter">
         <template #default="{ row }">
           <el-tag size="small" :style="{ color: '#fff', backgroundColor: protocolColor(row.protocol), border: 'none' }">
             {{ row.protocol }}
@@ -125,7 +155,7 @@ onMounted(() => {});
         </template>
       </el-table-column>
       <el-table-column prop="length" label="长度" width="70" sortable align="right" />
-      <el-table-column prop="info" label="信息" min-width="300" show-overflow-tooltip />
+      <el-table-column prop="info" label="信息" min-width="300" show-overflow-tooltip :filter-method="(v: string, r: any) => textFilter(v, r, 'info')" />
     </el-table>
 
     <div class="pagination-bar">

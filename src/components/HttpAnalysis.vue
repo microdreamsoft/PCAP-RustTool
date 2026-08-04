@@ -4,6 +4,7 @@ import { ElMessage } from "element-plus";
 import * as api from "../api";
 import type { HttpExchange, DecoderInfo } from "../types";
 import { fetch } from '@tauri-apps/plugin-http';
+import { exportCsv, exportJson } from "../export";
 
 const exchanges = ref<HttpExchange[]>([]);
 const loading = ref(false);
@@ -43,6 +44,16 @@ const responseCodeOptions = computed(() => {
   });
   return Array.from(codes).sort((a, b) => Number(a) - Number(b));
 });
+
+const methodFilters = computed(() => {
+  const set = new Set(exchanges.value.map((e) => e.request_method));
+  return Array.from(set).sort().filter(Boolean).map((m) => ({ text: m, value: m }));
+});
+
+function textFilter(value: string, row: any, field: string): boolean {
+  if (!value) return true;
+  return String(row[field] ?? "").toLowerCase().includes(value.toLowerCase());
+}
 
 const filteredExchanges = computed(() => {
   let list = exchanges.value;
@@ -117,6 +128,15 @@ const currentIndex = computed(() => {
   return filteredExchanges.value.indexOf(selectedExchange.value);
 });
 
+async function copyToClipboard(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success("已复制到剪贴板");
+  } catch {
+    ElMessage.error("复制失败");
+  }
+}
+
 function goPrev() {
   const i = currentIndex.value;
   if (i > 0) selectedExchange.value = filteredExchanges.value[i - 1];
@@ -125,6 +145,45 @@ function goPrev() {
 function goNext() {
   const i = currentIndex.value;
   if (i < filteredExchanges.value.length - 1) selectedExchange.value = filteredExchanges.value[i + 1];
+}
+
+function handleExport() {
+  const headers = ["流ID", "请求时间", "源地址", "目标地址", "URL", "请求方法", "响应代码", "请求内容", "响应内容"];
+  const rows = filteredExchanges.value.map((e) => [
+    e.stream_id,
+    e.request_time,
+    e.source,
+    e.destination,
+    e.url,
+    e.request_method,
+    e.response_code ?? "",
+    e.request_content,
+    e.response_content,
+  ]);
+  exportCsv(headers, rows);
+}
+
+function handleFullExport() {
+  const data = filteredExchanges.value.map((e) => ({
+    stream_id: e.stream_id,
+    request_time: e.request_time,
+    source: e.source,
+    destination: e.destination,
+    url: e.url,
+    request_method: e.request_method,
+    request_host: e.request_host,
+    response_code: e.response_code,
+    response_phrase: e.response_phrase,
+    request_content_type: e.request_content_type,
+    response_content_type: e.response_content_type,
+    request_content_length: e.request_content_length,
+    response_content_length: e.response_content_length,
+    request_content_encoding: e.request_content_encoding,
+    response_content_encoding: e.response_content_encoding,
+    request_body: e.request_body,
+    response_body: e.response_body,
+  }));
+  exportJson(data);
 }
 
 function buildDecoderInput(): { request: any; response: any } {
@@ -262,6 +321,8 @@ onMounted(() => {
       </el-select>
       <span class="result-count">共 {{ filteredExchanges.length }}/{{ exchanges.length }} 条</span>
       <span v-if="searchError" class="search-error">{{ searchError }}</span>
+      <el-button size="small" @click="handleExport">导出</el-button>
+      <el-button size="small" @click="handleFullExport">数据导出</el-button>
     </div>
 
     <!-- 主体表格 -->
@@ -276,9 +337,14 @@ onMounted(() => {
     >
       <el-table-column prop="stream_id" label="流ID" width="80" sortable align="right" />
       <el-table-column prop="request_time" label="请求时间" width="180" sortable />
-      <el-table-column prop="source" label="源地址" min-width="140" show-overflow-tooltip sortable />
-      <el-table-column prop="destination" label="目标地址" min-width="140" show-overflow-tooltip sortable />
-      <el-table-column prop="url" label="URL" min-width="300" show-overflow-tooltip sortable />
+      <el-table-column prop="source" label="源地址" min-width="140" show-overflow-tooltip sortable :filter-method="(v: string, r: any) => textFilter(v, r, 'source')" />
+      <el-table-column prop="destination" label="目标地址" min-width="140" show-overflow-tooltip sortable :filter-method="(v: string, r: any) => textFilter(v, r, 'destination')" />
+      <el-table-column prop="url" label="URL" min-width="300" show-overflow-tooltip sortable :filter-method="(v: string, r: any) => textFilter(v, r, 'url')" />
+      <el-table-column prop="request_method" label="请求方法" width="80" sortable align="center" :filters="methodFilters" :filter-method="(v: string, r: any) => r.request_method === v">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.request_method === 'GET' ? 'success' : row.request_method === 'POST' ? 'warning' : ''">{{ row.request_method }}</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="response_code" label="响应代码" width="100" sortable align="center">
         <template #default="{ row }">
           <el-tag v-if="row.response_code != null" size="small" :type="responseCodeType(row.response_code)">
@@ -287,8 +353,8 @@ onMounted(() => {
           <span v-else class="no-data">-</span>
         </template>
       </el-table-column>
-      <el-table-column prop="request_content" label="请求内容" min-width="180" show-overflow-tooltip />
-      <el-table-column prop="response_content" label="响应内容" min-width="200" show-overflow-tooltip />
+      <el-table-column prop="request_content" label="请求内容" min-width="180" show-overflow-tooltip :filter-method="(v: string, r: any) => textFilter(v, r, 'request_content')" />
+      <el-table-column prop="response_content" label="响应内容" min-width="200" show-overflow-tooltip :filter-method="(v: string, r: any) => textFilter(v, r, 'response_content')" />
     </el-table>
 
     <!-- HTTP交互详情对话框 -->
@@ -311,7 +377,10 @@ onMounted(() => {
             <el-tabs type="card" class="body-sub-tabs" v-model="activeBodyTab">
               <el-tab-pane label="原始" name="raw">
                 <div v-if="selectedExchange.request_body" class="body-section">
-                  <div class="body-label">请求体:</div>
+                  <div class="body-label-row">
+                    <span class="body-label">请求体:</span>
+                    <el-button size="small" text @click="copyToClipboard(selectedExchange.request_body)">复制</el-button>
+                  </div>
                   <pre class="body-text">{{ selectedExchange.request_body }}</pre>
                 </div>
                 <el-empty v-else description="无请求体" :image-size="60" />
@@ -350,7 +419,10 @@ onMounted(() => {
             <el-tabs type="card" class="body-sub-tabs" v-model="activeBodyTab">
               <el-tab-pane label="原始" name="raw">
                 <div v-if="selectedExchange.response_body" class="body-section">
-                  <div class="body-label">响应体:</div>
+                  <div class="body-label-row">
+                    <span class="body-label">响应体:</span>
+                    <el-button size="small" text @click="copyToClipboard(selectedExchange.response_body)">复制</el-button>
+                  </div>
                   <pre class="body-text">{{ selectedExchange.response_body }}</pre>
                 </div>
                 <el-empty v-else description="无响应体" :image-size="60" />
@@ -441,10 +513,16 @@ onMounted(() => {
   margin-top: 4px;
 }
 
+.body-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
 .body-label {
   font-size: 13px;
   color: #606266;
-  margin-bottom: 4px;
 }
 
 .body-text {

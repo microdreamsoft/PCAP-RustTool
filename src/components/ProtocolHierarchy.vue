@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, nextTick } from "vue";
+import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { ElMessage } from "element-plus";
 import * as echarts from "echarts";
 import * as api from "../api";
 import type { ProtocolHierarchyNode } from "../types";
+import { exportCsv } from "../export";
 
 const tree = ref<ProtocolHierarchyNode[]>([]);
 const loading = ref(false);
@@ -14,6 +15,34 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function flattenTree(nodes: ProtocolHierarchyNode[], depth: number = 0): { depth: number; node: ProtocolHierarchyNode }[] {
+  let result: { depth: number; node: ProtocolHierarchyNode }[] = [];
+  for (const n of nodes) {
+    result.push({ depth, node: n });
+    if (n.children.length > 0) {
+      result = result.concat(flattenTree(n.children, depth + 1));
+    }
+  }
+  return result;
+}
+
+async function handleExport() {
+  const flat = flattenTree(tree.value);
+  const headers = ["协议", "数据包数", "数据量", "占比"];
+  const rows = flat.map(({ depth, node: n }) => [
+    "\u00A0\u00A0".repeat(depth) + n.protocol,
+    n.count,
+    n.bytes,
+    n.percent.toFixed(2) + "%",
+  ]);
+  exportCsv(headers, rows);
+}
+
+function textFilter(value: string, row: any, field: string): boolean {
+  if (!value) return true;
+  return String(row[field]).toLowerCase().includes(value.toLowerCase());
 }
 
 onMounted(async () => {
@@ -99,6 +128,7 @@ function renderTreemap() {
       <!-- 协议层次树表 -->
       <div class="tree-section">
         <h4>协议层次结构</h4>
+        <el-button size="small" class="export-btn" @click="handleExport">导出</el-button>
         <el-table
           :data="tree"
           row-key="id"
@@ -108,7 +138,7 @@ function renderTreemap() {
           :tree-props="{ children: 'children' }"
           max-height="400"
         >
-          <el-table-column prop="protocol" label="协议" min-width="260" />
+          <el-table-column prop="protocol" label="协议" min-width="260" :filter-method="(v: string, r: any) => textFilter(v, r, 'protocol')" />
           <el-table-column prop="count" label="数据包数" width="120" align="right" />
           <el-table-column label="数据量" width="120" align="right">
             <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
@@ -159,6 +189,16 @@ function renderTreemap() {
   margin: 0 0 8px 0;
   font-size: 14px;
   color: #303133;
+}
+
+.tree-section {
+  position: relative;
+}
+
+.export-btn {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 
 .percent-cell {

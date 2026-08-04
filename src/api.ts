@@ -107,6 +107,10 @@ export async function pickSavePath(format: "csv" | "json"): Promise<string | nul
   });
 }
 
+export async function saveTextFile(path: string, content: string): Promise<void> {
+  return invoke<void>("save_text_file", { path, content });
+}
+
 export async function getConfig(): Promise<ConfigInfo> {
   return invoke<ConfigInfo>("get_config");
 }

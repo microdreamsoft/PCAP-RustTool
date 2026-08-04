@@ -652,6 +652,28 @@ fn format_epoch_time(epoch: f64) -> String {
 // Body decoding pipeline: raw bytes → decompress → charset decode → display
 // ---------------------------------------------------------------------------
 
+fn url_decode(input: &str) -> String {
+    let bytes: Vec<u8> = input.bytes().collect();
+    let mut result = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                result.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            result.push(b' ');
+            i += 1;
+            continue;
+        }
+        result.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&result).into_owned()
+}
+
 /// Full decode pipeline: hex-decode → decompress → charset decode.
 /// `charset_override` takes precedence over the charset in Content-Type.
 fn decode_body(
@@ -664,7 +686,12 @@ fn decode_body(
     let decompressed = decompress_body(&bytes, content_encoding);
     let auto_charset = extract_charset(content_type);
     let charset = charset_override.or_else(|| auto_charset.as_deref());
-    decode_charset(&decompressed, charset)
+    let decoded = decode_charset(&decompressed, charset);
+
+    if content_type.contains("urlencoded") || content_type.contains("x-www-form-urlencoded") {
+        return url_decode(&decoded);
+    }
+    decoded
 }
 
 /// Try to interpret the raw bytes as an ASCII hex string and decode them.

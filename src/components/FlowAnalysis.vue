@@ -5,6 +5,7 @@ import * as echarts from "echarts";
 import * as api from "../api";
 import { useStore } from "../store";
 import type { Flow, FlowReassembly } from "../types";
+import { exportCsv } from "../export";
 
 const store = useStore();
 const flows = ref<Flow[]>([]);
@@ -17,6 +18,16 @@ const protocolOptions = computed(() => {
   flows.value.forEach((f) => set.add(f.protocol));
   return Array.from(set).sort();
 });
+
+const flowTypeFilters = computed(() => {
+  const set = new Set(flows.value.map((f) => f.flow_type));
+  return Array.from(set).sort().map((t) => ({ text: t, value: t }));
+});
+
+function textFilter(value: string, row: any, field: string): boolean {
+  if (!value) return true;
+  return String(row[field] ?? "").toLowerCase().includes(value.toLowerCase());
+}
 
 const filteredFlows = computed(() => {
   const q = searchStreamId.value.trim().toLowerCase();
@@ -137,6 +148,22 @@ async function jumpToPacket(flow: Flow) {
   store.totalPackets = result.total;
   store.currentFilter = { port: flow.src_port };
 }
+
+function handleExport() {
+  const headers = ["类型", "协议", "流ID", "源地址", "目标地址", "包数", "数据量", "开始时间", "结束时间"];
+  const rows = filteredFlows.value.map((f) => [
+    f.flow_type,
+    f.protocol,
+    f.stream_id,
+    `${f.source}:${f.src_port}`,
+    `${f.destination}:${f.dst_port}`,
+    f.packet_count,
+    f.byte_count,
+    f.start_time.toFixed(6),
+    f.end_time.toFixed(6),
+  ]);
+  exportCsv(headers, rows);
+}
 </script>
 
 <template>
@@ -165,10 +192,11 @@ async function jumpToPacket(flow: Flow) {
             size="small"
             class="stream-search"
           />
+          <el-button size="small" @click="handleExport">导出</el-button>
         </div>
       </div>
       <el-table :data="filteredFlows" border size="small" max-height="300" @row-dblclick="viewReassembly">
-        <el-table-column prop="flow_type" label="类型" width="60">
+        <el-table-column prop="flow_type" label="类型" width="60" :filters="flowTypeFilters" :filter-method="(v: string, r: any) => r.flow_type === v">
           <template #default="{ row }">
             <el-tag size="small" :type="row.flow_type === 'TCP' ? '' : 'success'">{{ row.flow_type }}</el-tag>
           </template>
@@ -179,10 +207,10 @@ async function jumpToPacket(flow: Flow) {
           </template>
         </el-table-column>
         <el-table-column prop="stream_id" label="流ID" width="80" align="right" sortable />
-        <el-table-column label="源地址" min-width="180" show-overflow-tooltip>
+        <el-table-column label="源地址" min-width="180" show-overflow-tooltip :filter-method="(v: string, r: any) => textFilter(v, r, 'source') || textFilter(v, { src_port: r.src_port }, 'src_port')">
           <template #default="{ row }">{{ row.source }}:{{ row.src_port }}</template>
         </el-table-column>
-        <el-table-column label="目标地址" min-width="180" show-overflow-tooltip>
+        <el-table-column label="目标地址" min-width="180" show-overflow-tooltip :filter-method="(v: string, r: any) => textFilter(v, r, 'destination') || textFilter(v, { dst_port: r.dst_port }, 'dst_port')">
           <template #default="{ row }">{{ row.destination }}:{{ row.dst_port }}</template>
         </el-table-column>
         <el-table-column prop="packet_count" label="包数" width="80" align="right" sortable />

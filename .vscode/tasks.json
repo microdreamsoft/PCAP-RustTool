@@ -4,25 +4,33 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "build:debug",
-      "type": "cargo",
-      "command": "build",
-      "options": {
-        "cwd": "${workspaceRoot}/src-tauri"
-      }
-    },
-    {
       "label": "ui:dev",
       "type": "shell",
-      "command": "npm",
-      "args": ["run", "dev"]
+      // `dev` keeps running in the background
+      // ideally you should also configure a `problemMatcher`
+      // see https://vscode.js.cn/docs/editor/tasks#_can-a-background-task-be-used-as-a-prelaunchtask-in-launchjson
+      "isBackground": true,
+      // change this to your `beforeDevCommand`:
+      "command": "yarn",
+      "args": ["dev"],
+      "problemMatcher": {
+        "background": {
+          "activeOnStart": true,
+          // 匹配任务开始的输出（可选，但推荐）
+          "beginsPattern": ".*", 
+          // 🔴 关键：修改这里的正则表达式，匹配你的服务器启动成功的日志
+          // 例如，如果日志是 "Local: http://localhost:3000"，则正则可以是 "Local:.*"
+          // 如果日志是 "Compiled successfully!"，则正则可以是 "Compiled successfully!"
+          "endsPattern": "Local:" 
+        }
+      }
     },
     {
-      "label": "dev",
-      "dependsOn": ["build:debug", "ui:dev"],
-      "group": {
-        "kind": "build"
-      }
+      "label": "ui:build",
+      "type": "shell",
+      // change this to your `beforeBuildCommand`:
+      "command": "yarn",
+      "args": ["build"]
     }
   ]
 }
